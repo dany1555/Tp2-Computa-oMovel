@@ -28,5 +28,11 @@
     "text": "1 has joined the chat.",
     "message_type": "login_message",
     "room_id": "2"
+  },
+  {
+    "user_name": "1",
+    "text": "1 has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "2"
   }
 ]

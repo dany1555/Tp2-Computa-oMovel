@@ -100,7 +100,6 @@ def main(page: ft.Page):
             header_room_text.update()
             header.visible = True
             back_to_login_btn.visible = True
-            # Carrega as mensagens da sala
             load_room_messages()
             page.update()
 
@@ -134,7 +133,6 @@ def main(page: ft.Page):
         chat.controls.append(m)
         page.update()
 
-        # Guarda no ficheiro
         save_message(current_room_id, {
             "user_name": message.user_name,
             "text": message.text,
@@ -225,11 +223,12 @@ def main(page: ft.Page):
         ),
     )
 
-    # Carrega mensagens da sala
     def load_room_messages():
         if current_room_id:
             chat.controls.clear()
             messages = load_messages(current_room_id)
+            print(f"🚪 Entraste na sala: {current_room_id}")
+            print(f"📂 Mensagens carregadas: {len(messages)}")
             for msg_data in messages:
                 msg = Message(
                     user_name=msg_data["user_name"],
