@@ -1,0 +1,56 @@
+[
+  {
+    "user_name": "ola",
+    "text": "ola has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "ola",
+    "text": "Ola",
+    "message_type": "chat_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "ola",
+    "text": "ola",
+    "message_type": "chat_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "1",
+    "text": "1 has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "1",
+    "text": "ola",
+    "message_type": "chat_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "1",
+    "text": "1 has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "1",
+    "text": "1 has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "1",
+    "text": "1 has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "1"
+  },
+  {
+    "user_name": "1",
+    "text": "1 has joined the chat.",
+    "message_type": "login_message",
+    "room_id": "1"
+  }
+]
