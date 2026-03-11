@@ -133,7 +133,7 @@ def main(page: ft.Page):
         filled=True,
         expand=True,
         on_submit=send_message_click,
-    )
+    ) 
 
     # Add everything to the page
     page.add(
