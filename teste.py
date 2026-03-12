@@ -442,7 +442,7 @@ def main(page: ft.Page):
                 if not eu_estou_envolvido:
                     return
 
-        # Nova mensagem
+        # Nova mensagem atualizdada
         if mensagem.message_type in ("chat_message", "private_message"):
             mensagem_visual = ChatMessage(mensagem)
             if mensagem.message_type == "private_message":
