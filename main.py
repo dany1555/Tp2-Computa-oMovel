@@ -10,6 +10,7 @@ class Message:
     text: str
     message_type: str
     room_id: str
+    recipient: str = None
 
 
 @ft.control
@@ -66,12 +67,76 @@ def save_message(room_id, msg_data):
         json.dump(messages, f, ensure_ascii=False, indent=2)
 
 
+def load_private_messages(user1, user2):
+    users = sorted([user1, user2])
+    filename = f"private_{users[0]}_{users[1]}.json"
+    if os.path.exists(filename):
+        with open(filename, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return []
+
+
+def save_private_message(user1, user2, msg_data):
+    users = sorted([user1, user2])
+    filename = f"private_{users[0]}_{users[1]}.json"
+    messages = load_private_messages(user1, user2)
+    messages.append(msg_data)
+    with open(filename, "w", encoding="utf-8") as f:
+        json.dump(messages, f, ensure_ascii=False, indent=2)
+
+
 def main(page: ft.Page):
-    page.horizontal_alignment = ft.CrossAxisAlignment.STRETCH
     page.title = "Flet Chat"
+    page.vertical_alignment = ft.MainAxisAlignment.START
 
     current_room_id = None
     current_user_name = None
+    current_recipient = None
+    users_in_room = set()
+    sidebar_visible = False
+
+    def select_user(user):
+        nonlocal current_recipient
+        current_recipient = user
+        new_message.hint_text = f"Mensagem privada para {user}..."
+        print(f"🔒 A enviar mensagem privada para: {user}")
+
+    def toggle_sidebar():
+        nonlocal sidebar_visible
+        sidebar_visible = not sidebar_visible
+        user_sidebar.visible = sidebar_visible
+
+        if sidebar_visible:
+            messages = load_messages(current_room_id)
+            users_in_room.clear()
+            for msg in messages:
+                users_in_room.add(msg["user_name"])
+            users_in_room.add(current_user_name)
+
+            user_list.controls.clear()
+            for user in sorted(users_in_room):
+                user_list.controls.append(
+                    ft.Container(
+                        content=ft.Row(
+                            [
+                                ft.CircleAvatar(
+                                    content=ft.Text(user[:1].capitalize()),
+                                    color=ft.Colors.WHITE,
+                                    bgcolor=ft.Colors.BLUE,
+                                    radius=20,
+                                ),
+                                ft.Text(user, size=12),
+                            ],
+                            spacing=5,
+                            alignment=ft.MainAxisAlignment.START,
+                        ),
+                        padding=5,
+                        border_radius=5,
+                        on_click=lambda e, u=user: select_user(u),
+                    )
+                )
+
+        page.update()
 
     def join_chat_click(e):
         nonlocal current_room_id, current_user_name
@@ -88,31 +153,38 @@ def main(page: ft.Page):
             current_room_id = join_room_name.value
             welcome_dlg.open = False
             new_message.prefix = ft.Text(f"{current_user_name}: ")
-            page.pubsub.send_all(
-                Message(
-                    user_name=current_user_name,
-                    text=f"{current_user_name} has joined the chat.",
-                    message_type="login_message",
-                    room_id=current_room_id,
-                )
-            )
+
             header_room_text.value = f"Sala: {current_room_id}"
             header_room_text.update()
+
             header.visible = True
             back_to_login_btn.visible = True
+            private_msg_btn.visible = True
+
             load_room_messages()
             page.update()
 
     async def send_message_click(e):
         if new_message.value != "" and current_room_id:
-            page.pubsub.send_all(
-                Message(
-                    current_user_name,
-                    new_message.value,
-                    message_type="chat_message",
-                    room_id=current_room_id,
+            if current_recipient:
+                page.pubsub.send_all(
+                    Message(
+                        current_user_name,
+                        new_message.value,
+                        message_type="private_message",
+                        room_id=current_room_id,
+                        recipient=current_recipient,
+                    )
                 )
-            )
+            else:
+                page.pubsub.send_all(
+                    Message(
+                        current_user_name,
+                        new_message.value,
+                        message_type="chat_message",
+                        room_id=current_room_id,
+                    )
+                )
             new_message.value = ""
             await new_message.focus()
 
@@ -122,23 +194,41 @@ def main(page: ft.Page):
         page.update()
 
     def on_message(message: Message):
-        if message.room_id != current_room_id:
+        if message.message_type == "chat_message" and message.room_id != current_room_id:
             return
+
+        if message.message_type == "private_message":
+            if message.recipient != current_user_name and message.user_name != current_user_name:
+                return
 
         if message.message_type == "chat_message":
             m = ChatMessage(message)
         elif message.message_type == "login_message":
             m = ft.Text(message.text, italic=True, color=ft.Colors.BLACK_45, size=12)
-        
+        elif message.message_type == "private_message":
+            m = ChatMessage(message)
+            m.controls[1].controls.append(
+                ft.Text("🔒 Mensagem Privada", size=10, color=ft.Colors.GREY_600)
+            )
+
         chat.controls.append(m)
         page.update()
 
-        save_message(current_room_id, {
-            "user_name": message.user_name,
-            "text": message.text,
-            "message_type": message.message_type,
-            "room_id": message.room_id,
-        })
+        if message.message_type == "chat_message":
+            save_message(current_room_id, {
+                "user_name": message.user_name,
+                "text": message.text,
+                "message_type": message.message_type,
+                "room_id": message.room_id,
+            })
+        elif message.message_type == "private_message":
+            save_private_message(current_user_name, message.recipient, {
+                "user_name": message.user_name,
+                "text": message.text,
+                "message_type": message.message_type,
+                "room_id": message.room_id,
+                "recipient": message.recipient,
+            })
 
     page.pubsub.subscribe(on_message)
 
@@ -164,10 +254,11 @@ def main(page: ft.Page):
 
     page.overlay.append(welcome_dlg)
 
+    # CHAT QUE EXPANDE E FAZ SCROLL
     chat = ft.ListView(
         expand=True,
         spacing=10,
-        auto_scroll=True,
+        auto_scroll=False,
     )
 
     new_message = ft.TextField(
@@ -177,7 +268,6 @@ def main(page: ft.Page):
         min_lines=1,
         max_lines=5,
         filled=True,
-        expand=True,
         on_submit=send_message_click,
     )
 
@@ -188,47 +278,78 @@ def main(page: ft.Page):
         on_click=go_back_to_login,
     )
 
+    private_msg_btn = ft.IconButton(
+        icon=ft.Icons.PERSON,
+        tooltip="Mensagem Privada",
+        visible=False,
+        on_click=toggle_sidebar,
+    )
+
     header_room_text = ft.Text("Sala: Geral", weight=ft.FontWeight.BOLD)
 
     header = ft.Container(
         content=ft.Row([
             header_room_text,
             ft.Container(expand=True),
+            private_msg_btn,
             back_to_login_btn,
         ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
         padding=10,
-        bgcolor=ft.Colors.GREY_100,
+        bgcolor=ft.Colors.GREY_800,
         border_radius=5,
         visible=False,
     )
 
+    # Barra lateral
+    user_list = ft.Column([], spacing=10, expand=True)
+
+    user_sidebar = ft.Container(
+        content=user_list,
+        width=150,
+        padding=10,
+        bgcolor=ft.Colors.GREY_900,
+        border_radius=5,
+        visible=False,
+    )
+
+    # LAYOUT FINAL — TUDO EXPAND CORRETAMENTE
     page.add(
-        header,
-        ft.Container(
-            content=chat,
-            border=ft.Border.all(1, ft.Colors.OUTLINE),
-            border_radius=5,
-            padding=10,
-            expand=True,
-        ),
-        ft.Row(
-            controls=[
-                new_message,
-                ft.IconButton(
-                    icon=ft.Icons.SEND_ROUNDED,
-                    tooltip="Send message",
-                    on_click=send_message_click,
+        ft.Column(
+            [
+                header,
+                ft.Row(
+                    [
+                        ft.Container(
+                            content=chat,
+                            border=ft.Border.all(1, ft.Colors.OUTLINE),
+                            border_radius=5,
+                            padding=10,
+                            expand=True,
+                        ),
+                        user_sidebar,
+                    ],
+                    expand=True,
+                    spacing=10,
                 ),
-            ]
-        ),
+                ft.Row(
+                    controls=[
+                        new_message,
+                        ft.IconButton(
+                            icon=ft.Icons.SEND_ROUNDED,
+                            tooltip="Send message",
+                            on_click=send_message_click,
+                        ),
+                    ]
+                ),
+            ],
+            expand=True,
+        )
     )
 
     def load_room_messages():
         if current_room_id:
             chat.controls.clear()
             messages = load_messages(current_room_id)
-            print(f"🚪 Entraste na sala: {current_room_id}")
-            print(f"📂 Mensagens carregadas: {len(messages)}")
             for msg_data in messages:
                 msg = Message(
                     user_name=msg_data["user_name"],
@@ -243,12 +364,7 @@ def main(page: ft.Page):
                 chat.controls.append(m)
             page.update()
 
-    def check_dialog_close(e):
-        if not welcome_dlg.open:
-            load_room_messages()
-            page.update()
-
-    welcome_dlg.on_close = check_dialog_close
+    welcome_dlg.on_close = lambda e: load_room_messages()
 
 
 ft.run(main, host="0.0.0.0", port=8550)

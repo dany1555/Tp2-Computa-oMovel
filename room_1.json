@@ -1,86 +1,68 @@
 [
   {
-    "user_name": "ola",
-    "text": "ola has joined the chat.",
-    "message_type": "login_message",
+    "user_name": "1",
+    "text": "Alo",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
-    "user_name": "ola",
+    "user_name": "2",
     "text": "Ola",
     "message_type": "chat_message",
     "room_id": "1"
   },
   {
-    "user_name": "ola",
-    "text": "ola",
+    "user_name": "1",
+    "text": "d",
     "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "ola",
+    "text": "dada",
     "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "da",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "a",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "d",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "d",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "da",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "da",
+    "message_type": "chat_message",
     "room_id": "1"
   },
   {
     "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "1 has joined the chat.",
-    "message_type": "login_message",
+    "text": "da",
+    "message_type": "chat_message",
     "room_id": "1"
   }
 ]

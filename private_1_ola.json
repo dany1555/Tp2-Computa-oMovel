@@ -1,0 +1,23 @@
+[
+  {
+    "user_name": "1",
+    "text": "lk",
+    "message_type": "private_message",
+    "room_id": "1",
+    "recipient": "ola"
+  },
+  {
+    "user_name": "1",
+    "text": "tas fixe",
+    "message_type": "private_message",
+    "room_id": "1",
+    "recipient": "ola"
+  },
+  {
+    "user_name": "1",
+    "text": "ok",
+    "message_type": "private_message",
+    "room_id": "2",
+    "recipient": "ola"
+  }
+]
