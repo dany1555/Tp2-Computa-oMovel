@@ -1,68 +1,34 @@
 [
   {
+    "id": "c1da3fbe-687a-483f-82ad-b5f5cb594665",
     "user_name": "1",
-    "text": "Alo",
+    "text": "da",
     "message_type": "chat_message",
-    "room_id": "1"
+    "room_id": "1",
+    "recipient": null
   },
   {
+    "id": "d7c83ffb-ea2c-492c-bb91-09fcfc7a9d7f",
+    "user_name": "1",
+    "text": "ok",
+    "message_type": "chat_message",
+    "room_id": "1",
+    "recipient": null
+  },
+  {
+    "id": "94224c1e-7076-444b-b242-8f079c81aedc",
     "user_name": "2",
-    "text": "Ola",
+    "text": "2",
     "message_type": "chat_message",
-    "room_id": "1"
+    "room_id": "1",
+    "recipient": null
   },
   {
+    "id": "543da787-7c0c-4d1e-b0f3-e93b5bc1bd44",
     "user_name": "1",
-    "text": "d",
+    "text": "olaa",
     "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "dada",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "da",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "a",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "d",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "d",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "da",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "da",
-    "message_type": "chat_message",
-    "room_id": "1"
-  },
-  {
-    "user_name": "1",
-    "text": "da",
-    "message_type": "chat_message",
-    "room_id": "1"
+    "room_id": "1",
+    "destinatario": null
   }
 ]
