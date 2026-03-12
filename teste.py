@@ -614,5 +614,4 @@ def main(page: ft.Page):
     ], expand=True))
 
 
-
 ft.run(main, host="0.0.0.0", port=8550)
