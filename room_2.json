@@ -1,0 +1,45 @@
+[
+  {
+    "id": "2ec6a729-62aa-4d6a-b784-321981d4ac1b",
+    "user_name": "1",
+    "text": "ISSO",
+    "message_type": "chat_message",
+    "room_id": "2",
+    "destinatario": null,
+    "reactions": {
+      "👍": [
+        "1"
+      ]
+    }
+  },
+  {
+    "id": "023c7228-c9a3-47e7-9192-894f55a69850",
+    "user_name": "1",
+    "text": "da",
+    "message_type": "chat_message",
+    "room_id": "2",
+    "destinatario": null,
+    "reactions": {}
+  },
+  {
+    "id": "be457fca-0f55-4c96-b9a2-ddd7c40b4144",
+    "user_name": "1",
+    "text": "teste",
+    "message_type": "chat_message",
+    "room_id": "2",
+    "destinatario": null
+  },
+  {
+    "id": "7b708c5b-5b91-4042-bc52-8924d980fede",
+    "user_name": "ola",
+    "text": "si talvez",
+    "message_type": "chat_message",
+    "room_id": "2",
+    "destinatario": null,
+    "reactions": {
+      "👍": [
+        "ola"
+      ]
+    }
+  }
+]

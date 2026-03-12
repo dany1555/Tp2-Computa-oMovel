@@ -30,5 +30,31 @@
     "message_type": "chat_message",
     "room_id": "1",
     "destinatario": null
+  },
+  {
+    "id": "c05e29bc-3377-40aa-a7b4-29780a403069",
+    "user_name": "1",
+    "text": "1",
+    "message_type": "chat_message",
+    "room_id": "1",
+    "recipient": null,
+    "reactions": {
+      "👏": {
+        "count": 1,
+        "reactors": [
+          "1"
+        ]
+      }
+    }
+  },
+  {
+    "id": "56a04f5d-9d62-4921-82d1-d0d974d4bd16",
+    "user_name": "1",
+    "text": "1",
+    "message_type": "chat_message",
+    "room_id": "1",
+    "destinatario": null,
+    "emoji": null,
+    "reactor": null
   }
 ]
