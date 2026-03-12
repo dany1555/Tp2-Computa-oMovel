@@ -431,6 +431,7 @@ def main(page: ft.Page):
             elif message.message_type == "private_message":
                 save_private_message(message.user_name, message.destinatario, message.__dict__)
 
+
         elif message.message_type == "edit_message":
             # find widget and update
             for ctrl in chat.controls:
