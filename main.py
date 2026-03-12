@@ -74,6 +74,7 @@ def save_message(room_id, msg_data):
         json.dump(msgs, f, ensure_ascii=False, indent=2)
 
 
+
 def load_private_messages(u1, u2):
     users = sorted([u1, u2])
     filename = f"private_{users[0]}_{users[1]}.json"
