@@ -97,6 +97,7 @@ def save_private_message(u1: str, u2: str, msg_data: dict):
         json.dump(msgs, f, ensure_ascii=False, indent=2)
 
 
+
 def update_private_message_text(u1: str, u2: str, msg_id: str, new_text: str):
     # Atualiza o texto de uma mensagem privada pela 'id'.
     fn = _private_filename(u1, u2)
