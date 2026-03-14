@@ -3,7 +3,7 @@ import sqlite3
 import json
 import uuid
 import flet as ft
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet  # Fernet é a biblioteca que encripta e desencripta texto
 
 REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "👏"]
 
@@ -25,17 +25,17 @@ def carregar_chave():
             chave = f.read()
     return Fernet(chave)
 
-CRIPTO = carregar_chave()
+CHAVE_ENCRIPTACAO = carregar_chave()
 
 def encriptar(texto):
     if texto is None:
         return None
-    return CRIPTO.encrypt(texto.encode()).decode()
+    return CHAVE_ENCRIPTACAO.encrypt(texto.encode()).decode()
 
 def desencriptar(texto_encriptado):
     if texto_encriptado is None:
         return None
-    return CRIPTO.decrypt(texto_encriptado.encode()).decode()
+    return CHAVE_ENCRIPTACAO.decrypt(texto_encriptado.encode()).decode()
 
 
 # ─────────────────────────────────────────────
@@ -47,8 +47,8 @@ def ligar_bd():
     return sqlite3.connect("chat.db")
 
 def criar_tabelas():
-    con = ligar_bd()
-    con.execute("""
+    ligacao = ligar_bd()
+    ligacao.execute("""
         CREATE TABLE IF NOT EXISTS mensagens (
             id            TEXT PRIMARY KEY,
             autor         TEXT NOT NULL,
@@ -59,8 +59,8 @@ def criar_tabelas():
             reactions     TEXT DEFAULT '{}'
         )
     """)
-    con.commit()
-    con.close()
+    ligacao.commit()
+    ligacao.close()
 
 criar_tabelas()
 
@@ -70,56 +70,56 @@ criar_tabelas()
 # ─────────────────────────────────────────────
 
 def guardar_mensagem(id, autor, texto, tipo, sala, destinatario):
-    con = ligar_bd()
-    con.execute(
+    ligacao = ligar_bd()
+    ligacao.execute(
         "INSERT INTO mensagens (id, autor, texto, tipo, sala, destinatario, reactions) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (id, autor, encriptar(texto), tipo, sala, destinatario, "{}")
     )
-    con.commit()
-    con.close()
+    ligacao.commit()
+    ligacao.close()
 
 def ler_mensagens_sala(sala):
-    con = ligar_bd()
-    linhas = con.execute(
+    ligacao = ligar_bd()
+    linhas = ligacao.execute(
         "SELECT id, autor, texto, tipo, sala, destinatario, reactions FROM mensagens WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')",
         (sala,)
-    ).fetchall()
-    con.close()
+    ).fetchall()  # fetchall() busca todos os resultados da base de dados
+    ligacao.close()
     return linhas
 
 def ler_mensagens_privadas(utilizador1, utilizador2):
-    con = ligar_bd()
-    linhas = con.execute(
+    ligacao = ligar_bd()
+    linhas = ligacao.execute(
         """SELECT id, autor, texto, tipo, sala, destinatario, reactions FROM mensagens
            WHERE (autor = ? AND destinatario = ?) OR (autor = ? AND destinatario = ?)""",
         (utilizador1, utilizador2, utilizador2, utilizador1)
-    ).fetchall()
-    con.close()
+    ).fetchall()  # fetchall() busca todos os resultados da base de dados
+    ligacao.close()
     return linhas
 
 def atualizar_texto_mensagem(msg_id, novo_texto):
-    con = ligar_bd()
-    con.execute(
+    ligacao = ligar_bd()
+    ligacao.execute(
         "UPDATE mensagens SET texto = ? WHERE id = ?",
         (encriptar(novo_texto), msg_id)
     )
-    con.commit()
-    con.close()
+    ligacao.commit()
+    ligacao.close()
 
 def atualizar_reactions_mensagem(msg_id, reactions_dict):
-    con = ligar_bd()
-    con.execute(
+    ligacao = ligar_bd()
+    ligacao.execute(
         "UPDATE mensagens SET reactions = ? WHERE id = ?",
         (json.dumps(reactions_dict, ensure_ascii=False), msg_id)
     )
-    con.commit()
-    con.close()
+    ligacao.commit()
+    ligacao.close()
 
 def apagar_mensagem_bd(msg_id):
-    con = ligar_bd()
-    con.execute("DELETE FROM mensagens WHERE id = ?", (msg_id,))
-    con.commit()
-    con.close()
+    ligacao = ligar_bd()
+    ligacao.execute("DELETE FROM mensagens WHERE id = ?", (msg_id,))
+    ligacao.commit()
+    ligacao.close()
 
 
 # ─────────────────────────────────────────────
