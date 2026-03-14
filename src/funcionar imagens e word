@@ -3,10 +3,7 @@ import sqlite3
 import json
 import uuid
 import os
-import base64
-import tkinter
-from tkinter import filedialog
-import threading  # necessario para abrir o tkinter sem bloquear o Flet  # abre o explorador de ficheiros do Windows  # base64 converte ficheiros em texto para guardar na base de dados
+import base64  # base64 converte ficheiros em texto para guardar na base de dados
 import flet as ft
 from cryptography.fernet import Fernet  # Fernet é a biblioteca que encripta e desencripta texto
 
@@ -129,6 +126,30 @@ def apagar_mensagem_bd(msg_id):
 
 
 # ─────────────────────────────────────────────
+#  ABRIR FICHEIRO
+#  Guarda na pasta Downloads e abre com o
+#  programa predefinido do Windows
+# ─────────────────────────────────────────────
+
+def abrir_ficheiro(nome_ficheiro, dados_ficheiro):
+    pasta_downloads = os.path.join(os.path.expanduser("~"), "Downloads")
+    caminho_ficheiro = os.path.join(pasta_downloads, nome_ficheiro)
+
+    # Guardar o ficheiro na pasta Downloads
+    dados_bytes = base64.b64decode(dados_ficheiro)
+    with open(caminho_ficheiro, "wb") as f:
+        f.write(dados_bytes)
+
+    print(f"Ficheiro guardado em: {caminho_ficheiro}")
+
+    # Abrir com o programa predefinido do Windows
+    try:
+        os.startfile(caminho_ficheiro)
+    except Exception:
+        pass  # se nao abrir, pelo menos ficou guardado nas Downloads
+
+
+# ─────────────────────────────────────────────
 #  MODELO DE DADOS
 # ─────────────────────────────────────────────
 
@@ -189,7 +210,7 @@ class ChatMessage(ft.Row):
         self.chips_row    = ft.Row([], spacing=4, wrap=True)
         self.action_row   = ft.Row([self.btn_react, self.btn_edit, self.btn_del], spacing=2)
 
-        # Elemento visual do ficheiro (imagem ou botão de download)
+        # Elemento visual do ficheiro (imagem ou botão de abrir)
         self.elemento_ficheiro = self.criar_elemento_ficheiro(message)
 
         self.content_col = ft.Column(
@@ -223,19 +244,13 @@ class ChatMessage(ft.Row):
                 width=300,
             )
         else:
-            # É um documento — mostra botão para fazer download
-            def fazer_download(e):
-                print(f"A fazer download de {mensagem.nome_ficheiro}")
-                pasta_downloads = os.path.join(os.path.expanduser("~"), "Downloads")
-                caminho_ficheiro = os.path.join(pasta_downloads, mensagem.nome_ficheiro)
-                dados_bytes = base64.b64decode(mensagem.dados_ficheiro)
-                with open(caminho_ficheiro, "wb") as ficheiro:
-                    ficheiro.write(dados_bytes)
-                print(f"Ficheiro guardado em {caminho_ficheiro}")
+            # É um documento — mostra botão para abrir
+            def abrir(e):
+                abrir_ficheiro(mensagem.nome_ficheiro, mensagem.dados_ficheiro)
 
             return ft.Button(
-                content=ft.Text(f"Descarregar: {mensagem.nome_ficheiro}"),
-                on_click=fazer_download,
+                content=ft.Text(f"Abrir: {mensagem.nome_ficheiro}"),
+                on_click=abrir,
             )
 
     def did_mount(self):
@@ -484,11 +499,10 @@ def main(page: ft.Page):
         await message_field.focus()
 
     # ── Enviar ficheiro ───────────────────────
-    # Abre o explorador de ficheiros do Windows com tkinter
 
     def enviar_ficheiro(e):
         caminho = campo_caminho_ficheiro.value.strip()
-        caminho = caminho.strip('"')  # remove aspas se existirem
+        caminho = caminho.strip('"')          # remove aspas se existirem
         caminho = caminho.replace("\\", "/")  # normaliza as barras
 
         print(f"A tentar enviar: '{caminho}'")
@@ -532,7 +546,6 @@ def main(page: ft.Page):
         campo_caminho_ficheiro.value = ""
         campo_caminho_ficheiro.error_text = None
         campo_caminho_ficheiro.update()
-
 
     # ── Receber mensagens ─────────────────────
 
@@ -663,7 +676,6 @@ def main(page: ft.Page):
     )
     page.overlay.append(login_dialog)
 
-
     chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
 
     message_field = ft.TextField(
@@ -676,8 +688,6 @@ def main(page: ft.Page):
         expand=True,
         on_submit=send_message,
     )
-
-
 
     room_label = ft.Text("", weight=ft.FontWeight.BOLD)
 
@@ -726,7 +736,7 @@ def main(page: ft.Page):
             ),
             sidebar,
         ], expand=True),
-        # Linha para enviar ficheiro (escreve o caminho e clica no botao)
+        # Linha para enviar ficheiro
         ft.Row([
             campo_caminho_ficheiro,
             ft.IconButton(ft.Icons.ATTACH_FILE, tooltip="Enviar ficheiro", on_click=enviar_ficheiro),

@@ -58,7 +58,7 @@ def criar_tabelas():
             sala          TEXT,
             destinatario  TEXT,
             reactions     TEXT DEFAULT '{}',
-            nome_ficheiro TEXT,
+            nome_ficheiro  TEXT,
             dados_ficheiro TEXT
         )
     """)
@@ -86,16 +86,6 @@ def ler_mensagens_sala(sala):
     linhas = ligacao.execute(
         "SELECT id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro FROM mensagens WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')",
         (sala,)
-    ).fetchall()  # fetchall() busca todos os resultados da base de dados
-    ligacao.close()
-    return linhas
-
-def ler_mensagens_privadas(utilizador1, utilizador2):
-    ligacao = ligar_bd()
-    linhas = ligacao.execute(
-        """SELECT id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro FROM mensagens
-           WHERE (autor = ? AND destinatario = ?) OR (autor = ? AND destinatario = ?)""",
-        (utilizador1, utilizador2, utilizador2, utilizador1)
     ).fetchall()  # fetchall() busca todos os resultados da base de dados
     ligacao.close()
     return linhas
@@ -161,8 +151,8 @@ class Message:
     message_type: str
     room_id: str | None
     destinatario: str | None = None
-    emoji: str | None = None
-    reactor: str | None = None
+    emoji: str | None = None      # usado nos eventos de reação pelo pubsub
+    reactor: str | None = None    # usado nos eventos de reação pelo pubsub
     nome_ficheiro: str | None = None
     dados_ficheiro: str | None = None  # ficheiro em base64
 
