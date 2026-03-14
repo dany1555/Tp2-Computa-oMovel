@@ -2,6 +2,8 @@ from dataclasses import dataclass
 import sqlite3
 import json
 import uuid
+import os
+import base64  # base64 converte ficheiros em texto para guardar na base de dados
 import flet as ft
 from cryptography.fernet import Fernet  # Fernet é a biblioteca que encripta e desencripta texto
 
@@ -15,7 +17,6 @@ REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "👏"]
 # ─────────────────────────────────────────────
 
 def carregar_chave():
-    import os
     if not os.path.exists("chave.key"):
         chave = Fernet.generate_key()
         with open("chave.key", "wb") as f:
@@ -56,7 +57,9 @@ def criar_tabelas():
             tipo          TEXT NOT NULL,
             sala          TEXT,
             destinatario  TEXT,
-            reactions     TEXT DEFAULT '{}'
+            reactions     TEXT DEFAULT '{}',
+            nome_ficheiro TEXT,
+            dados_ficheiro TEXT
         )
     """)
     ligacao.commit()
@@ -69,11 +72,11 @@ criar_tabelas()
 #  FUNÇÕES DE BASE DE DADOS
 # ─────────────────────────────────────────────
 
-def guardar_mensagem(id, autor, texto, tipo, sala, destinatario):
+def guardar_mensagem(id, autor, texto, tipo, sala, destinatario, nome_ficheiro=None, dados_ficheiro=None):
     ligacao = ligar_bd()
     ligacao.execute(
-        "INSERT INTO mensagens (id, autor, texto, tipo, sala, destinatario, reactions) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (id, autor, encriptar(texto), tipo, sala, destinatario, "{}")
+        "INSERT INTO mensagens (id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (id, autor, encriptar(texto), tipo, sala, destinatario, "{}", nome_ficheiro, dados_ficheiro)
     )
     ligacao.commit()
     ligacao.close()
@@ -81,7 +84,7 @@ def guardar_mensagem(id, autor, texto, tipo, sala, destinatario):
 def ler_mensagens_sala(sala):
     ligacao = ligar_bd()
     linhas = ligacao.execute(
-        "SELECT id, autor, texto, tipo, sala, destinatario, reactions FROM mensagens WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')",
+        "SELECT id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro FROM mensagens WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')",
         (sala,)
     ).fetchall()  # fetchall() busca todos os resultados da base de dados
     ligacao.close()
@@ -90,7 +93,7 @@ def ler_mensagens_sala(sala):
 def ler_mensagens_privadas(utilizador1, utilizador2):
     ligacao = ligar_bd()
     linhas = ligacao.execute(
-        """SELECT id, autor, texto, tipo, sala, destinatario, reactions FROM mensagens
+        """SELECT id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro FROM mensagens
            WHERE (autor = ? AND destinatario = ?) OR (autor = ? AND destinatario = ?)""",
         (utilizador1, utilizador2, utilizador2, utilizador1)
     ).fetchall()  # fetchall() busca todos os resultados da base de dados
@@ -123,6 +126,30 @@ def apagar_mensagem_bd(msg_id):
 
 
 # ─────────────────────────────────────────────
+#  ABRIR FICHEIRO
+#  Guarda na pasta Downloads e abre com o
+#  programa predefinido do Windows
+# ─────────────────────────────────────────────
+
+def abrir_ficheiro(nome_ficheiro, dados_ficheiro):
+    pasta_downloads = os.path.join(os.path.expanduser("~"), "Downloads")
+    caminho_ficheiro = os.path.join(pasta_downloads, nome_ficheiro)
+
+    # Guardar o ficheiro na pasta Downloads
+    dados_bytes = base64.b64decode(dados_ficheiro)
+    with open(caminho_ficheiro, "wb") as f:
+        f.write(dados_bytes)
+
+    print(f"Ficheiro guardado em: {caminho_ficheiro}")
+
+    # Abrir com o programa predefinido do Windows
+    try:
+        os.startfile(caminho_ficheiro)
+    except Exception:
+        pass  # se nao abrir, pelo menos ficou guardado nas Downloads
+
+
+# ─────────────────────────────────────────────
 #  MODELO DE DADOS
 # ─────────────────────────────────────────────
 
@@ -136,6 +163,8 @@ class Message:
     destinatario: str | None = None
     emoji: str | None = None
     reactor: str | None = None
+    nome_ficheiro: str | None = None
+    dados_ficheiro: str | None = None  # ficheiro em base64
 
 
 # ─────────────────────────────────────────────
@@ -181,19 +210,48 @@ class ChatMessage(ft.Row):
         self.chips_row    = ft.Row([], spacing=4, wrap=True)
         self.action_row   = ft.Row([self.btn_react, self.btn_edit, self.btn_del], spacing=2)
 
+        # Elemento visual do ficheiro (imagem ou botão de abrir)
+        self.elemento_ficheiro = self.criar_elemento_ficheiro(message)
+
         self.content_col = ft.Column(
             tight=True,
             spacing=4,
             controls=[
-                self.name_text,     # índice 0
-                self.body_text,     # índice 1
-                self.action_row,    # índice 2
-                self.emoji_picker,  # índice 3
-                self.chips_row,     # índice 4
+                self.name_text,          # índice 0
+                self.body_text,          # índice 1
+                self.action_row,         # índice 2
+                self.emoji_picker,       # índice 3
+                self.chips_row,          # índice 4
+                self.elemento_ficheiro,  # índice 5
             ],
         )
 
         self.controls = [self.avatar, self.content_col]
+
+    def criar_elemento_ficheiro(self, mensagem):
+        # Se a mensagem não tem ficheiro, não mostra nada
+        if not mensagem.nome_ficheiro or not mensagem.dados_ficheiro:
+            return ft.Container()  # container vazio
+
+        # Verificar a extensão para saber se é imagem
+        extensao = mensagem.nome_ficheiro.split(".")[-1].lower()
+        extensoes_de_imagem = ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
+
+        if extensao in extensoes_de_imagem:
+            # É uma imagem — mostra diretamente no chat
+            return ft.Image(
+                src=f"data:image/{extensao};base64,{mensagem.dados_ficheiro}",
+                width=300,
+            )
+        else:
+            # É um documento — mostra botão para abrir
+            def abrir(e):
+                abrir_ficheiro(mensagem.nome_ficheiro, mensagem.dados_ficheiro)
+
+            return ft.Button(
+                content=ft.Text(f"Abrir: {mensagem.nome_ficheiro}"),
+                on_click=abrir,
+            )
 
     def did_mount(self):
         current_user = self.page.session.store.get("user_name")
@@ -242,7 +300,7 @@ class ChatMessage(ft.Row):
 
     def send_reaction(self, emoji):
         current_user = self.page.session.store.get("user_name")
-        print(f"😄 {current_user} reagiu com {emoji} a uma mensagem de {self.message.user_name}")
+        print(f"Reacao: {current_user} reagiu com {emoji} a uma mensagem de {self.message.user_name}")
         self.emoji_picker.visible = False
         self.page.pubsub.send_all(Message(
             id=self.message.id,
@@ -292,7 +350,7 @@ class ChatMessage(ft.Row):
         new_text = edit_field.value.strip()
         if not new_text:
             return self.cancel_edit(None)
-        print(f"✏️  {self.message.user_name} editou uma mensagem")
+        print(f"Editou: {self.message.user_name} editou uma mensagem")
         self.body_text.value = new_text
         self.content_col.controls[1] = self.body_text
         self.content_col.controls[2] = self.action_row
@@ -309,7 +367,7 @@ class ChatMessage(ft.Row):
     # ── Apagar ───────────────────────────────
 
     def do_delete(self, e):
-        print(f"🗑️  {self.message.user_name} apagou uma mensagem")
+        print(f"Apagou: {self.message.user_name} apagou uma mensagem")
         self.visible = False
         self.update()
         self.page.pubsub.send_all(Message(
@@ -393,11 +451,11 @@ def main(page: ft.Page):
         nonlocal current_room, current_user
 
         if not name_field.value:
-            name_field.error_text = "Obrigatório"
+            name_field.error_text = "Obrigatorio"
             name_field.update()
             return
         if not room_field.value:
-            room_field.error_text = "Obrigatório"
+            room_field.error_text = "Obrigatorio"
             room_field.update()
             return
 
@@ -407,7 +465,7 @@ def main(page: ft.Page):
         page.session.store.set("user_name", current_user)
         page.session.store.set("room_id", current_room)
 
-        print(f"✅ {current_user} entrou na sala '{current_room}'")
+        print(f"Entrou: {current_user} entrou na sala '{current_room}'")
         login_dialog.open = False
         message_field.prefix = ft.Text(f"{current_user}: ")
         room_label.value = f"Sala: {current_room}"
@@ -416,7 +474,7 @@ def main(page: ft.Page):
         load_room_messages()
         page.update()
 
-    # ── Enviar mensagem ───────────────────────
+    # ── Enviar mensagem de texto ──────────────
 
     async def send_message(e):
         if not message_field.value or not current_room or not current_user:
@@ -427,7 +485,7 @@ def main(page: ft.Page):
         else:
             tipo_de_mensagem = "chat_message"
 
-        print(f"📤 {current_user} enviou mensagem")
+        print(f"Enviou: {current_user} enviou mensagem")
         page.pubsub.send_all(Message(
             id=str(uuid.uuid4()),
             user_name=current_user,
@@ -440,17 +498,66 @@ def main(page: ft.Page):
         message_field.value = ""
         await message_field.focus()
 
+    # ── Enviar ficheiro ───────────────────────
+
+    def enviar_ficheiro(e):
+        caminho = campo_caminho_ficheiro.value.strip()
+        caminho = caminho.strip('"')          # remove aspas se existirem
+        caminho = caminho.replace("\\", "/")  # normaliza as barras
+
+        print(f"A tentar enviar: '{caminho}'")
+        if not caminho:
+            print("Caminho vazio")
+            return
+        if not current_room or not current_user:
+            print("Sem sala ou utilizador")
+            return
+        if not os.path.exists(caminho):
+            print(f"Ficheiro nao encontrado: '{caminho}'")
+            campo_caminho_ficheiro.error_text = "Ficheiro nao encontrado!"
+            campo_caminho_ficheiro.update()
+            return
+
+        nome = os.path.basename(caminho)
+        print(f"Ficheiro: {current_user} esta a enviar '{nome}'")
+
+        # Ler o ficheiro e converter para base64 para guardar na base de dados
+        with open(caminho, "rb") as f:
+            dados_bytes = f.read()
+        dados_base64 = base64.b64encode(dados_bytes).decode()
+
+        if private_dest:
+            tipo_de_mensagem = "file_message_private"
+        else:
+            tipo_de_mensagem = "file_message"
+
+        page.pubsub.send_all(Message(
+            id=str(uuid.uuid4()),
+            user_name=current_user,
+            text=None,
+            message_type=tipo_de_mensagem,
+            room_id=current_room,
+            destinatario=private_dest,
+            nome_ficheiro=nome,
+            dados_ficheiro=dados_base64,
+        ))
+
+        # Limpar o campo depois de enviar
+        campo_caminho_ficheiro.value = ""
+        campo_caminho_ficheiro.error_text = None
+        campo_caminho_ficheiro.update()
+
     # ── Receber mensagens ─────────────────────
 
     def on_message(mensagem: Message):
         nonlocal current_room, current_user, private_dest
 
         # Filtrar o que este cliente deve ver
-        if mensagem.message_type == "chat_message":
+        if mensagem.message_type in ("chat_message", "file_message"):
             if mensagem.room_id != current_room:
                 return
 
-        elif mensagem.message_type == "private_message":
+        elif mensagem.message_type in ("private_message", "file_message_private"):
             eu_estou_envolvido = (mensagem.destinatario == current_user or mensagem.user_name == current_user)
             if not eu_estou_envolvido:
                 return
@@ -464,17 +571,20 @@ def main(page: ft.Page):
                 if not eu_estou_envolvido:
                     return
 
-        # Nova mensagem
-        if mensagem.message_type in ("chat_message", "private_message"):
+        # Nova mensagem de texto ou ficheiro
+        if mensagem.message_type in ("chat_message", "private_message", "file_message", "file_message_private"):
             mensagem_visual = ChatMessage(mensagem)
-            if mensagem.message_type == "private_message":
-                print(f"🔒 Mensagem privada de {mensagem.user_name} para {mensagem.destinatario}")
+
+            if mensagem.message_type in ("private_message", "file_message_private"):
+                print(f"Privado: mensagem de {mensagem.user_name} para {mensagem.destinatario}")
                 mensagem_visual.content_col.controls.append(
-                    ft.Text("🔒 Privado", size=10, color=ft.Colors.GREY_500)
+                    ft.Text("Privado", size=10, color=ft.Colors.GREY_500)
                 )
+
             chat_list.controls.append(mensagem_visual)
             page.update()
-            # Guardar na base de dados (texto fica encriptado automaticamente)
+
+            # Guardar na base de dados
             guardar_mensagem(
                 mensagem.id,
                 mensagem.user_name,
@@ -482,6 +592,8 @@ def main(page: ft.Page):
                 mensagem.message_type,
                 mensagem.room_id,
                 mensagem.destinatario,
+                nome_ficheiro=mensagem.nome_ficheiro,
+                dados_ficheiro=mensagem.dados_ficheiro,
             )
 
         # Editar mensagem
@@ -505,7 +617,7 @@ def main(page: ft.Page):
                     break
             apagar_mensagem_bd(mensagem.id)
 
-        # Reação
+        # Reacao
         elif mensagem.message_type == "reaction_message":
             for mensagem_visual in chat_list.controls:
                 if isinstance(mensagem_visual, ChatMessage) and mensagem_visual.message.id == mensagem.id:
@@ -523,14 +635,16 @@ def main(page: ft.Page):
         chat_list.controls.clear()
 
         for linha in ler_mensagens_sala(current_room):
-            # linha = (id, autor, texto_encriptado, tipo, sala, destinatario, reactions)
-            msg_id       = linha[0]
-            autor        = linha[1]
-            texto        = desencriptar(linha[2])  # desencriptar ao carregar
-            tipo         = linha[3]
-            sala         = linha[4]
-            destinatario = linha[5]
-            reactions    = json.loads(linha[6]) if linha[6] else {}
+            # linha = (id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro)
+            msg_id         = linha[0]
+            autor          = linha[1]
+            texto          = desencriptar(linha[2])  # desencriptar ao carregar
+            tipo           = linha[3]
+            sala           = linha[4]
+            destinatario   = linha[5]
+            reactions      = json.loads(linha[6]) if linha[6] else {}
+            nome_ficheiro  = linha[7]
+            dados_ficheiro = linha[8]
 
             msg_obj = Message(
                 id=msg_id,
@@ -539,6 +653,8 @@ def main(page: ft.Page):
                 message_type=tipo,
                 room_id=sala,
                 destinatario=destinatario,
+                nome_ficheiro=nome_ficheiro,
+                dados_ficheiro=dados_ficheiro,
             )
 
             mensagem_visual = ChatMessage(msg_obj, reactions=reactions)
@@ -602,6 +718,12 @@ def main(page: ft.Page):
         visible=False,
     )
 
+    # Campo onde o utilizador escreve o caminho do ficheiro
+    campo_caminho_ficheiro = ft.TextField(
+        hint_text="Caminho do ficheiro (ex: C:/Users/Ruben/foto.png)",
+        expand=True,
+    )
+
     page.add(ft.Column([
         header,
         ft.Row([
@@ -614,7 +736,16 @@ def main(page: ft.Page):
             ),
             sidebar,
         ], expand=True),
-        ft.Row([message_field, ft.IconButton(ft.Icons.SEND_ROUNDED, on_click=send_message)]),
+        # Linha para enviar ficheiro
+        ft.Row([
+            campo_caminho_ficheiro,
+            ft.IconButton(ft.Icons.ATTACH_FILE, tooltip="Enviar ficheiro", on_click=enviar_ficheiro),
+        ]),
+        # Linha para escrever e enviar mensagem
+        ft.Row([
+            message_field,
+            ft.IconButton(ft.Icons.SEND_ROUNDED, on_click=send_message),
+        ]),
     ], expand=True))
 
 
