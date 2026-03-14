@@ -105,7 +105,7 @@ def delete_private_message(utilizador1, utilizador2, msg_id):
     for m in messages:
         if m.get("id") != msg_id:
             new_list.append(m)
-    save_private_messages(u1, u2, new_list)
+    save_private_messages(utilizador1, utilizador2, new_list)
 
 
 # ─────────────────────────────────────────────
@@ -442,7 +442,7 @@ def main(page: ft.Page):
                 if not eu_estou_envolvido:
                     return
 
-        # Nova mensagem
+        # Nova mensagem atualizdada
         if mensagem.message_type in ("chat_message", "private_message"):
             mensagem_visual = ChatMessage(mensagem)
             if mensagem.message_type == "private_message":
@@ -612,7 +612,6 @@ def main(page: ft.Page):
         ], expand=True),
         ft.Row([message_field, ft.IconButton(ft.Icons.SEND_ROUNDED, on_click=send_message)]),
     ], expand=True))
-
 
 
 ft.run(main, host="0.0.0.0", port=8550)
