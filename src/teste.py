@@ -1,10 +1,125 @@
 from dataclasses import dataclass
-import os
+import sqlite3
 import json
 import uuid
 import flet as ft
+from cryptography.fernet import Fernet
 
 REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "👏"]
+
+
+# ─────────────────────────────────────────────
+#  ENCRIPTAÇÃO
+#  A chave é guardada no ficheiro "chave.key"
+#  Se não existir, cria uma nova automaticamente
+# ─────────────────────────────────────────────
+
+def carregar_chave():
+    import os
+    if not os.path.exists("chave.key"):
+        chave = Fernet.generate_key()
+        with open("chave.key", "wb") as f:
+            f.write(chave)
+    else:
+        with open("chave.key", "rb") as f:
+            chave = f.read()
+    return Fernet(chave)
+
+CRIPTO = carregar_chave()
+
+def encriptar(texto):
+    if texto is None:
+        return None
+    return CRIPTO.encrypt(texto.encode()).decode()
+
+def desencriptar(texto_encriptado):
+    if texto_encriptado is None:
+        return None
+    return CRIPTO.decrypt(texto_encriptado.encode()).decode()
+
+
+# ─────────────────────────────────────────────
+#  BASE DE DADOS (SQLite)
+#  Um único ficheiro "chat.db" guarda tudo
+# ─────────────────────────────────────────────
+
+def ligar_bd():
+    return sqlite3.connect("chat.db")
+
+def criar_tabelas():
+    con = ligar_bd()
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS mensagens (
+            id            TEXT PRIMARY KEY,
+            autor         TEXT NOT NULL,
+            texto         TEXT,
+            tipo          TEXT NOT NULL,
+            sala          TEXT,
+            destinatario  TEXT,
+            reactions     TEXT DEFAULT '{}'
+        )
+    """)
+    con.commit()
+    con.close()
+
+criar_tabelas()
+
+
+# ─────────────────────────────────────────────
+#  FUNÇÕES DE BASE DE DADOS
+# ─────────────────────────────────────────────
+
+def guardar_mensagem(id, autor, texto, tipo, sala, destinatario):
+    con = ligar_bd()
+    con.execute(
+        "INSERT INTO mensagens (id, autor, texto, tipo, sala, destinatario, reactions) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (id, autor, encriptar(texto), tipo, sala, destinatario, "{}")
+    )
+    con.commit()
+    con.close()
+
+def ler_mensagens_sala(sala):
+    con = ligar_bd()
+    linhas = con.execute(
+        "SELECT id, autor, texto, tipo, sala, destinatario, reactions FROM mensagens WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')",
+        (sala,)
+    ).fetchall()
+    con.close()
+    return linhas
+
+def ler_mensagens_privadas(utilizador1, utilizador2):
+    con = ligar_bd()
+    linhas = con.execute(
+        """SELECT id, autor, texto, tipo, sala, destinatario, reactions FROM mensagens
+           WHERE (autor = ? AND destinatario = ?) OR (autor = ? AND destinatario = ?)""",
+        (utilizador1, utilizador2, utilizador2, utilizador1)
+    ).fetchall()
+    con.close()
+    return linhas
+
+def atualizar_texto_mensagem(msg_id, novo_texto):
+    con = ligar_bd()
+    con.execute(
+        "UPDATE mensagens SET texto = ? WHERE id = ?",
+        (encriptar(novo_texto), msg_id)
+    )
+    con.commit()
+    con.close()
+
+def atualizar_reactions_mensagem(msg_id, reactions_dict):
+    con = ligar_bd()
+    con.execute(
+        "UPDATE mensagens SET reactions = ? WHERE id = ?",
+        (json.dumps(reactions_dict, ensure_ascii=False), msg_id)
+    )
+    con.commit()
+    con.close()
+
+def apagar_mensagem_bd(msg_id):
+    con = ligar_bd()
+    con.execute("DELETE FROM mensagens WHERE id = ?", (msg_id,))
+    con.commit()
+    con.close()
 
 
 # ─────────────────────────────────────────────
@@ -16,96 +131,11 @@ class Message:
     id: str | None
     user_name: str
     text: str | None
-    message_type: str   # chat_message | private_message | edit_message | delete_message | reaction_message
+    message_type: str
     room_id: str | None
     destinatario: str | None = None
     emoji: str | None = None
     reactor: str | None = None
-
-
-# ─────────────────────────────────────────────
-#  GUARDAR / CARREGAR MENSAGENS
-# ─────────────────────────────────────────────
-
-def load_messages(room_id):
-    path = f"room_{room_id}.json"
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-def save_messages(room_id, messages):
-    path = f"room_{room_id}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(messages, f, ensure_ascii=False, indent=2)
-
-def add_message(room_id, msg_dict):
-    messages = load_messages(room_id)
-    messages.append(msg_dict)
-    save_messages(room_id, messages)
-
-def update_message_text(room_id, msg_id, new_text):
-    messages = load_messages(room_id)
-    for m in messages:
-        if m.get("id") == msg_id:
-            m["text"] = new_text
-    save_messages(room_id, messages)
-
-def update_message_reactions(room_id, msg_id, reactions):
-    messages = load_messages(room_id)
-    for m in messages:
-        if m.get("id") == msg_id:
-            m["reactions"] = reactions
-    save_messages(room_id, messages)
-
-def delete_message(room_id, msg_id):
-    messages = load_messages(room_id)
-    new_list = []
-    for m in messages:
-        if m.get("id") != msg_id:
-            new_list.append(m)
-    save_messages(room_id, new_list)
-
-def load_private_messages(utilizador1, utilizador2):
-    users = sorted([utilizador1, utilizador2])
-    path = f"private_{users[0]}_{users[1]}.json"
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-def save_private_messages(utilizador1, utilizador2, messages):
-    users = sorted([utilizador1, utilizador2])
-    path = f"private_{users[0]}_{users[1]}.json"
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(messages, f, ensure_ascii=False, indent=2)
-
-def add_private_message(utilizador1, utilizador2, msg_dict):
-    messages = load_private_messages(utilizador1, utilizador2)
-    messages.append(msg_dict)
-    save_private_messages(utilizador1, utilizador2, messages)
-
-def update_private_text(utilizador1, utilizador2, msg_id, new_text):
-    messages = load_private_messages(utilizador1, utilizador2)
-    for m in messages:
-        if m.get("id") == msg_id:
-            m["text"] = new_text
-    save_private_messages(utilizador1, utilizador2, messages)
-
-def update_private_reactions(utilizador1, utilizador2, msg_id, reactions):
-    messages = load_private_messages(utilizador1, utilizador2)
-    for m in messages:
-        if m.get("id") == msg_id:
-            m["reactions"] = reactions
-    save_private_messages(utilizador1, utilizador2, messages)
-
-def delete_private_message(utilizador1, utilizador2, msg_id):
-    messages = load_private_messages(utilizador1, utilizador2)
-    new_list = []
-    for m in messages:
-        if m.get("id") != msg_id:
-            new_list.append(m)
-    save_private_messages(utilizador1, utilizador2, new_list)
 
 
 # ─────────────────────────────────────────────
@@ -121,18 +151,15 @@ class ChatMessage(ft.Row):
         self.reactions = reactions or {}
         self.vertical_alignment = ft.CrossAxisAlignment.START
 
-        # Avatar com inicial do nome
         self.avatar = ft.CircleAvatar(
             content=ft.Text(message.user_name[:1].upper()),
             color=ft.Colors.WHITE,
             bgcolor=self.pick_color(message.user_name),
         )
 
-        # Nome e texto da mensagem
         self.name_text = ft.Text(message.user_name, weight=ft.FontWeight.BOLD)
         self.body_text = ft.Text(message.text or "", selectable=True)
 
-        # Botões de ação
         self.btn_react = ft.IconButton(ft.Icons.ADD_REACTION_OUTLINED, icon_size=14,
                                        tooltip="Reagir", on_click=self.toggle_picker)
         self.btn_edit  = ft.IconButton(ft.Icons.EDIT, icon_size=14,
@@ -140,7 +167,6 @@ class ChatMessage(ft.Row):
         self.btn_del   = ft.IconButton(ft.Icons.DELETE, icon_size=14,
                                        tooltip="Apagar", on_click=self.do_delete, visible=False)
 
-        # Picker de emojis (escondido até clicar no botão reagir)
         emoji_buttons = []
         for em in REACTION_EMOJIS:
             btn = ft.Container(
@@ -152,14 +178,9 @@ class ChatMessage(ft.Row):
             emoji_buttons.append(btn)
 
         self.emoji_picker = ft.Row(controls=emoji_buttons, visible=False, spacing=2)
+        self.chips_row    = ft.Row([], spacing=4, wrap=True)
+        self.action_row   = ft.Row([self.btn_react, self.btn_edit, self.btn_del], spacing=2)
 
-        # Chips das reações ativas (preenchidos em did_mount)
-        self.chips_row = ft.Row([], spacing=4, wrap=True)
-
-        # Linha com os botões de ação
-        self.action_row = ft.Row([self.btn_react, self.btn_edit, self.btn_del], spacing=2)
-
-        # Coluna principal
         self.content_col = ft.Column(
             tight=True,
             spacing=4,
@@ -175,7 +196,6 @@ class ChatMessage(ft.Row):
         self.controls = [self.avatar, self.content_col]
 
     def did_mount(self):
-        # Só aqui temos acesso ao page e ao utilizador atual
         current_user = self.page.session.store.get("user_name")
         sou_o_autor = current_user == self.message.user_name
         self.btn_edit.visible = sou_o_autor
@@ -195,7 +215,6 @@ class ChatMessage(ft.Row):
         self.chips_row.controls.clear()
 
         for emoji in self.reactions:
-            # reactions[emoji] é simplesmente uma lista de quem reagiu
             quem_reagiu = self.reactions[emoji]
             if len(quem_reagiu) == 0:
                 continue
@@ -223,6 +242,7 @@ class ChatMessage(ft.Row):
 
     def send_reaction(self, emoji):
         current_user = self.page.session.store.get("user_name")
+        print(f"😄 {current_user} reagiu com {emoji} a uma mensagem de {self.message.user_name}")
         self.emoji_picker.visible = False
         self.page.pubsub.send_all(Message(
             id=self.message.id,
@@ -246,7 +266,6 @@ class ChatMessage(ft.Row):
         else:
             quem_reagiu.append(reactor)
 
-        # se ninguém reagiu, remove o emoji
         if len(quem_reagiu) == 0:
             del self.reactions[emoji]
 
@@ -273,6 +292,7 @@ class ChatMessage(ft.Row):
         new_text = edit_field.value.strip()
         if not new_text:
             return self.cancel_edit(None)
+        print(f"✏️  {self.message.user_name} editou uma mensagem")
         self.body_text.value = new_text
         self.content_col.controls[1] = self.body_text
         self.content_col.controls[2] = self.action_row
@@ -289,6 +309,7 @@ class ChatMessage(ft.Row):
     # ── Apagar ───────────────────────────────
 
     def do_delete(self, e):
+        print(f"🗑️  {self.message.user_name} apagou uma mensagem")
         self.visible = False
         self.update()
         self.page.pubsub.send_all(Message(
@@ -320,10 +341,9 @@ def main(page: ft.Page):
         if not current_room:
             return
 
-        # Recolher todos os utilizadores que escreveram na sala
         users = set()
-        for m in load_messages(current_room):
-            users.add(m.get("user_name"))
+        for linha in ler_mensagens_sala(current_room):
+            users.add(linha[1])  # índice 1 = autor
         if current_user:
             users.add(current_user)
 
@@ -387,6 +407,7 @@ def main(page: ft.Page):
         page.session.store.set("user_name", current_user)
         page.session.store.set("room_id", current_room)
 
+        print(f"✅ {current_user} entrou na sala '{current_room}'")
         login_dialog.open = False
         message_field.prefix = ft.Text(f"{current_user}: ")
         room_label.value = f"Sala: {current_room}"
@@ -406,6 +427,7 @@ def main(page: ft.Page):
         else:
             tipo_de_mensagem = "chat_message"
 
+        print(f"📤 {current_user} enviou mensagem")
         page.pubsub.send_all(Message(
             id=str(uuid.uuid4()),
             user_name=current_user,
@@ -442,37 +464,25 @@ def main(page: ft.Page):
                 if not eu_estou_envolvido:
                     return
 
-        # Nova mensagem atualizdada
+        # Nova mensagem
         if mensagem.message_type in ("chat_message", "private_message"):
             mensagem_visual = ChatMessage(mensagem)
             if mensagem.message_type == "private_message":
+                print(f"🔒 Mensagem privada de {mensagem.user_name} para {mensagem.destinatario}")
                 mensagem_visual.content_col.controls.append(
                     ft.Text("🔒 Privado", size=10, color=ft.Colors.GREY_500)
                 )
             chat_list.controls.append(mensagem_visual)
             page.update()
-            if mensagem.message_type == "chat_message":
-                dados_a_guardar = {
-                    "id": mensagem.id,
-                    "user_name": mensagem.user_name,
-                    "text": mensagem.text,
-                    "message_type": mensagem.message_type,
-                    "room_id": mensagem.room_id,
-                    "destinatario": mensagem.destinatario,
-                    "reactions": {},
-                }
-                add_message(mensagem.room_id, dados_a_guardar)
-            else:
-                dados_a_guardar = {
-                    "id": mensagem.id,
-                    "user_name": mensagem.user_name,
-                    "text": mensagem.text,
-                    "message_type": mensagem.message_type,
-                    "room_id": mensagem.room_id,
-                    "destinatario": mensagem.destinatario,
-                    "reactions": {},
-                }
-                add_private_message(mensagem.user_name, mensagem.destinatario, dados_a_guardar)
+            # Guardar na base de dados (texto fica encriptado automaticamente)
+            guardar_mensagem(
+                mensagem.id,
+                mensagem.user_name,
+                mensagem.text,
+                mensagem.message_type,
+                mensagem.room_id,
+                mensagem.destinatario,
+            )
 
         # Editar mensagem
         elif mensagem.message_type == "edit_message":
@@ -483,10 +493,7 @@ def main(page: ft.Page):
                     mensagem_visual.content_col.controls[2] = mensagem_visual.action_row
                     mensagem_visual.update()
                     break
-            if mensagem.destinatario is None:
-                update_message_text(mensagem.room_id, mensagem.id, mensagem.text or "")
-            else:
-                update_private_text(mensagem.user_name, mensagem.destinatario, mensagem.id, mensagem.text or "")
+            atualizar_texto_mensagem(mensagem.id, mensagem.text or "")
 
         # Apagar mensagem
         elif mensagem.message_type == "delete_message":
@@ -496,20 +503,14 @@ def main(page: ft.Page):
                     del chat_list.controls[i]
                     page.update()
                     break
-            if mensagem.destinatario is None:
-                delete_message(mensagem.room_id, mensagem.id)
-            else:
-                delete_private_message(mensagem.user_name, mensagem.destinatario, mensagem.id)
+            apagar_mensagem_bd(mensagem.id)
 
         # Reação
         elif mensagem.message_type == "reaction_message":
             for mensagem_visual in chat_list.controls:
                 if isinstance(mensagem_visual, ChatMessage) and mensagem_visual.message.id == mensagem.id:
                     mensagem_visual.apply_reaction(mensagem.emoji, mensagem.reactor)
-                    if mensagem.destinatario is None:
-                        update_message_reactions(mensagem.room_id, mensagem.id, mensagem_visual.reactions)
-                    else:
-                        update_private_reactions(mensagem.user_name, mensagem.destinatario, mensagem.id, mensagem_visual.reactions)
+                    atualizar_reactions_mensagem(mensagem.id, mensagem_visual.reactions)
                     break
 
     page.pubsub.subscribe(on_message)
@@ -521,20 +522,23 @@ def main(page: ft.Page):
             return
         chat_list.controls.clear()
 
-        for m in load_messages(current_room):
-            # Tirar as reações do dicionário antes de criar a Message
-            reactions = m.pop("reactions", {})
+        for linha in ler_mensagens_sala(current_room):
+            # linha = (id, autor, texto_encriptado, tipo, sala, destinatario, reactions)
+            msg_id       = linha[0]
+            autor        = linha[1]
+            texto        = desencriptar(linha[2])  # desencriptar ao carregar
+            tipo         = linha[3]
+            sala         = linha[4]
+            destinatario = linha[5]
+            reactions    = json.loads(linha[6]) if linha[6] else {}
 
-            # Criar o objeto Message campo a campo (sem truques)
             msg_obj = Message(
-                id=m.get("id"),
-                user_name=m.get("user_name", ""),
-                text=m.get("text", ""),
-                message_type=m.get("message_type", "chat_message"),
-                room_id=m.get("room_id", current_room),
-                destinatario=m.get("destinatario"),
-                emoji=m.get("emoji"),
-                reactor=m.get("reactor"),
+                id=msg_id,
+                user_name=autor,
+                text=texto,
+                message_type=tipo,
+                room_id=sala,
+                destinatario=destinatario,
             )
 
             mensagem_visual = ChatMessage(msg_obj, reactions=reactions)
