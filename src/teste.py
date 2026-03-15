@@ -12,8 +12,6 @@ REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "👏"]
 
 # ─────────────────────────────────────────────
 #  ENCRIPTAÇÃO
-#  A chave é guardada no ficheiro "chave.key"
-#  Se não existir, cria uma nova automaticamente
 # ─────────────────────────────────────────────
 
 def carregar_chave():
@@ -40,8 +38,7 @@ def desencriptar(texto_encriptado):
 
 
 # ─────────────────────────────────────────────
-#  BASE DE DADOS (SQLite)
-#  Um único ficheiro "chat.db" guarda tudo
+#  BASE DE DADOS
 # ─────────────────────────────────────────────
 
 def ligar_bd():
@@ -51,15 +48,19 @@ def criar_tabelas():
     ligacao = ligar_bd()
     ligacao.execute("""
         CREATE TABLE IF NOT EXISTS mensagens (
-            id            TEXT PRIMARY KEY,
-            autor         TEXT NOT NULL,
-            texto         TEXT,
-            tipo          TEXT NOT NULL,
-            sala          TEXT,
-            destinatario  TEXT,
-            reactions     TEXT DEFAULT '{}',
-            nome_ficheiro  TEXT,
-            dados_ficheiro TEXT
+            id               TEXT PRIMARY KEY,
+            autor            TEXT NOT NULL,
+            texto            TEXT,
+            tipo             TEXT NOT NULL,
+            sala             TEXT,
+            destinatario     TEXT,
+            reactions        TEXT DEFAULT '{}',
+            nome_ficheiro    TEXT,
+            dados_ficheiro   TEXT,
+            resposta_a_id    TEXT,
+            resposta_a_autor TEXT,
+            resposta_a_texto TEXT,
+            fixada           INTEGER DEFAULT 0
         )
     """)
     ligacao.commit()
@@ -72,11 +73,17 @@ criar_tabelas()
 #  FUNÇÕES DE BASE DE DADOS
 # ─────────────────────────────────────────────
 
-def guardar_mensagem(id, autor, texto, tipo, sala, destinatario, nome_ficheiro=None, dados_ficheiro=None):
+def guardar_mensagem(id, autor, texto, tipo, sala, destinatario,
+                     nome_ficheiro=None, dados_ficheiro=None,
+                     resposta_a_id=None, resposta_a_autor=None, resposta_a_texto=None):
     ligacao = ligar_bd()
     ligacao.execute(
-        "INSERT INTO mensagens (id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (id, autor, encriptar(texto), tipo, sala, destinatario, "{}", nome_ficheiro, dados_ficheiro)
+        """INSERT INTO mensagens
+           (id, autor, texto, tipo, sala, destinatario, reactions,
+            nome_ficheiro, dados_ficheiro, resposta_a_id, resposta_a_autor, resposta_a_texto, fixada)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+        (id, autor, encriptar(texto), tipo, sala, destinatario, "{}",
+         nome_ficheiro, dados_ficheiro, resposta_a_id, resposta_a_autor, resposta_a_texto)
     )
     ligacao.commit()
     ligacao.close()
@@ -84,7 +91,10 @@ def guardar_mensagem(id, autor, texto, tipo, sala, destinatario, nome_ficheiro=N
 def ler_mensagens_sala(sala):
     ligacao = ligar_bd()
     linhas = ligacao.execute(
-        "SELECT id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro FROM mensagens WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')",
+        """SELECT id, autor, texto, tipo, sala, destinatario, reactions,
+                  nome_ficheiro, dados_ficheiro, resposta_a_id, resposta_a_autor, resposta_a_texto, fixada
+           FROM mensagens
+           WHERE sala = ? AND (destinatario IS NULL OR destinatario = '')""",
         (sala,)
     ).fetchall()  # fetchall() busca todos os resultados da base de dados
     ligacao.close()
@@ -108,6 +118,16 @@ def atualizar_reactions_mensagem(msg_id, reactions_dict):
     ligacao.commit()
     ligacao.close()
 
+def atualizar_fixada_mensagem(msg_id, fixada):
+    # fixada = 1 para fixar, 0 para desafixar
+    ligacao = ligar_bd()
+    ligacao.execute(
+        "UPDATE mensagens SET fixada = ? WHERE id = ?",
+        (fixada, msg_id)
+    )
+    ligacao.commit()
+    ligacao.close()
+
 def apagar_mensagem_bd(msg_id):
     ligacao = ligar_bd()
     ligacao.execute("DELETE FROM mensagens WHERE id = ?", (msg_id,))
@@ -117,26 +137,22 @@ def apagar_mensagem_bd(msg_id):
 
 # ─────────────────────────────────────────────
 #  ABRIR FICHEIRO
-#  Guarda na pasta Downloads e abre com o
-#  programa predefinido do Windows
 # ─────────────────────────────────────────────
 
 def abrir_ficheiro(nome_ficheiro, dados_ficheiro):
     pasta_downloads = os.path.join(os.path.expanduser("~"), "Downloads")
     caminho_ficheiro = os.path.join(pasta_downloads, nome_ficheiro)
 
-    # Guardar o ficheiro na pasta Downloads
     dados_bytes = base64.b64decode(dados_ficheiro)
     with open(caminho_ficheiro, "wb") as f:
         f.write(dados_bytes)
 
     print(f"Ficheiro guardado em: {caminho_ficheiro}")
 
-    # Abrir com o programa predefinido do Windows
     try:
         os.startfile(caminho_ficheiro)
     except Exception:
-        pass  # se nao abrir, pelo menos ficou guardado nas Downloads
+        pass
 
 
 # ─────────────────────────────────────────────
@@ -149,12 +165,19 @@ class Message:
     user_name: str
     text: str | None
     message_type: str
+    # tipos: chat_message | private_message | file_message | file_message_private
+    #        edit_message | delete_message | reaction_message
+    #        iniciar_resposta | pin_message
     room_id: str | None
     destinatario: str | None = None
-    emoji: str | None = None      # usado nos eventos de reação pelo pubsub
-    reactor: str | None = None    # usado nos eventos de reação pelo pubsub
+    emoji: str | None = None        # usado nos eventos de reação pelo pubsub
+    reactor: str | None = None      # usado nos eventos de reação pelo pubsub
     nome_ficheiro: str | None = None
     dados_ficheiro: str | None = None  # ficheiro em base64
+    resposta_a_id: str | None = None
+    resposta_a_autor: str | None = None
+    resposta_a_texto: str | None = None
+    fixada: bool = False
 
 
 # ─────────────────────────────────────────────
@@ -181,6 +204,10 @@ class ChatMessage(ft.Row):
 
         self.btn_react = ft.IconButton(ft.Icons.ADD_REACTION_OUTLINED, icon_size=14,
                                        tooltip="Reagir", on_click=self.toggle_picker)
+        self.btn_reply = ft.IconButton(ft.Icons.REPLY, icon_size=14,
+                                       tooltip="Responder", on_click=self.iniciar_resposta)
+        self.btn_pin   = ft.IconButton(ft.Icons.PUSH_PIN, icon_size=14,
+                                       tooltip="Fixar mensagem", on_click=self.toggle_pin)
         self.btn_edit  = ft.IconButton(ft.Icons.EDIT, icon_size=14,
                                        tooltip="Editar", on_click=self.start_edit, visible=False)
         self.btn_del   = ft.IconButton(ft.Icons.DELETE, icon_size=14,
@@ -198,9 +225,15 @@ class ChatMessage(ft.Row):
 
         self.emoji_picker = ft.Row(controls=emoji_buttons, visible=False, spacing=2)
         self.chips_row    = ft.Row([], spacing=4, wrap=True)
-        self.action_row   = ft.Row([self.btn_react, self.btn_edit, self.btn_del], spacing=2)
+        self.action_row   = ft.Row(
+            [self.btn_react, self.btn_reply, self.btn_pin, self.btn_edit, self.btn_del],
+            spacing=2,
+        )
 
-        # Elemento visual do ficheiro (imagem ou botão de abrir)
+        # Caixa de citação — aparece quando a mensagem é uma resposta a outra
+        self.caixa_citacao = self.criar_caixa_citacao(message)
+
+        # Elemento visual do ficheiro
         self.elemento_ficheiro = self.criar_elemento_ficheiro(message)
 
         self.content_col = ft.Column(
@@ -208,33 +241,53 @@ class ChatMessage(ft.Row):
             spacing=4,
             controls=[
                 self.name_text,          # índice 0
-                self.body_text,          # índice 1
-                self.action_row,         # índice 2
-                self.emoji_picker,       # índice 3
-                self.chips_row,          # índice 4
-                self.elemento_ficheiro,  # índice 5
+                self.caixa_citacao,      # índice 1
+                self.body_text,          # índice 2
+                self.action_row,         # índice 3
+                self.emoji_picker,       # índice 4
+                self.chips_row,          # índice 5
+                self.elemento_ficheiro,  # índice 6
             ],
         )
 
+        # Se a mensagem está fixada, destaca com fundo diferente
+        self.bgcolor = ft.Colors.AMBER_900 if message.fixada else None
         self.controls = [self.avatar, self.content_col]
 
-    def criar_elemento_ficheiro(self, mensagem):
-        # Se a mensagem não tem ficheiro, não mostra nada
-        if not mensagem.nome_ficheiro or not mensagem.dados_ficheiro:
-            return ft.Container()  # container vazio
+    def criar_caixa_citacao(self, mensagem):
+        if not mensagem.resposta_a_autor or not mensagem.resposta_a_texto:
+            return ft.Container()
 
-        # Verificar a extensão para saber se é imagem
+        return ft.Container(
+            content=ft.Column(
+                tight=True,
+                spacing=2,
+                controls=[
+                    ft.Text(mensagem.resposta_a_autor, size=11, weight=ft.FontWeight.BOLD,
+                            color=ft.Colors.BLUE_300),
+                    ft.Text(mensagem.resposta_a_texto, size=11, color=ft.Colors.GREY_400,
+                            max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                ],
+            ),
+            padding=ft.Padding(8, 4, 8, 4),
+            border_radius=5,
+            bgcolor=ft.Colors.GREY_800,
+            border=ft.Border(left=ft.BorderSide(3, ft.Colors.BLUE_400)),
+        )
+
+    def criar_elemento_ficheiro(self, mensagem):
+        if not mensagem.nome_ficheiro or not mensagem.dados_ficheiro:
+            return ft.Container()
+
         extensao = mensagem.nome_ficheiro.split(".")[-1].lower()
         extensoes_de_imagem = ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
 
         if extensao in extensoes_de_imagem:
-            # É uma imagem — mostra diretamente no chat
             return ft.Image(
                 src=f"data:image/{extensao};base64,{mensagem.dados_ficheiro}",
                 width=300,
             )
         else:
-            # É um documento — mostra botão para abrir
             def abrir(e):
                 abrir_ficheiro(mensagem.nome_ficheiro, mensagem.dados_ficheiro)
 
@@ -248,6 +301,8 @@ class ChatMessage(ft.Row):
         sou_o_autor = current_user == self.message.user_name
         self.btn_edit.visible = sou_o_autor
         self.btn_del.visible  = sou_o_autor
+        # Atualiza o ícone do pin conforme o estado atual
+        self.btn_pin.icon = ft.Icons.PUSH_PIN if not self.message.fixada else ft.Icons.PUSH_PIN_OUTLINED
         self.rebuild_chips()
         self.update()
 
@@ -255,6 +310,37 @@ class ChatMessage(ft.Row):
         colors = [ft.Colors.BLUE, ft.Colors.RED, ft.Colors.GREEN, ft.Colors.ORANGE,
                   ft.Colors.PURPLE, ft.Colors.TEAL, ft.Colors.PINK, ft.Colors.INDIGO]
         return colors[hash(name) % len(colors)]
+
+    # ── Responder ────────────────────────────
+
+    def iniciar_resposta(self, e):
+        # Chama diretamente a função da app sem passar pelo pubsub
+        # (a resposta só deve aparecer para quem clicou, não para todos)
+        func = self.page.session.store.get("func_iniciar_resposta")
+        if func:
+            func(self.message)
+
+    # ── Pin ───────────────────────────────────
+
+    def toggle_pin(self, e):
+        # Alterna entre fixar e desafixar a mensagem
+        nova_fixada = not self.message.fixada
+        self.page.pubsub.send_all(Message(
+            id=self.message.id,
+            user_name=self.message.user_name,
+            text=self.message.text,
+            message_type="pin_message",
+            room_id=self.message.room_id,
+            fixada=nova_fixada,
+        ))
+
+    def aplicar_pin(self, fixada: bool):
+        # Atualiza o visual da mensagem quando é fixada ou desafixada
+        self.message.fixada = fixada
+        self.bgcolor = ft.Colors.AMBER_900 if fixada else None
+        self.btn_pin.icon = ft.Icons.PUSH_PIN_OUTLINED if fixada else ft.Icons.PUSH_PIN
+        self.btn_pin.tooltip = "Desafixar mensagem" if fixada else "Fixar mensagem"
+        self.update()
 
     # ── Reações ──────────────────────────────
 
@@ -324,16 +410,16 @@ class ChatMessage(ft.Row):
 
     def start_edit(self, e):
         edit_field = ft.TextField(value=self.body_text.value, autofocus=True)
-        self.content_col.controls[1] = edit_field
-        self.content_col.controls[2] = ft.Row([
+        self.content_col.controls[2] = edit_field
+        self.content_col.controls[3] = ft.Row([
             ft.IconButton(ft.Icons.CHECK, icon_size=14, on_click=lambda e: self.finish_edit(edit_field)),
             ft.IconButton(ft.Icons.CLOSE, icon_size=14, on_click=self.cancel_edit),
         ])
         self.update()
 
     def cancel_edit(self, e):
-        self.content_col.controls[1] = self.body_text
-        self.content_col.controls[2] = self.action_row
+        self.content_col.controls[2] = self.body_text
+        self.content_col.controls[3] = self.action_row
         self.update()
 
     def finish_edit(self, edit_field):
@@ -342,8 +428,8 @@ class ChatMessage(ft.Row):
             return self.cancel_edit(None)
         print(f"Editou: {self.message.user_name} editou uma mensagem")
         self.body_text.value = new_text
-        self.content_col.controls[1] = self.body_text
-        self.content_col.controls[2] = self.action_row
+        self.content_col.controls[2] = self.body_text
+        self.content_col.controls[3] = self.action_row
         self.update()
         self.page.pubsub.send_all(Message(
             id=self.message.id,
@@ -381,6 +467,7 @@ def main(page: ft.Page):
     current_room = None
     current_user = None
     private_dest = None
+    mensagem_a_responder = None  # guarda a mensagem à qual estamos a responder
 
     # ── Sidebar de utilizadores ───────────────
 
@@ -391,7 +478,7 @@ def main(page: ft.Page):
 
         users = set()
         for linha in ler_mensagens_sala(current_room):
-            users.add(linha[1])  # índice 1 = autor
+            users.add(linha[1])
         if current_user:
             users.add(current_user)
 
@@ -435,6 +522,35 @@ def main(page: ft.Page):
             refresh_user_list()
         page.update()
 
+    # ── Painel de mensagens fixadas ───────────
+
+    def atualizar_painel_fixadas():
+        # Reconstrói o painel com todas as mensagens fixadas da sala
+        painel_fixadas_lista.controls.clear()
+        for ctrl in chat_list.controls:
+            if isinstance(ctrl, ChatMessage) and ctrl.message.fixada:
+                painel_fixadas_lista.controls.append(
+                    ft.Container(
+                        content=ft.Row([
+                            ft.Icon(ft.Icons.PUSH_PIN_OUTLINED, size=12, color=ft.Colors.AMBER_300),
+                            ft.Text(
+                                f"{ctrl.message.user_name}: {ctrl.message.text or '[ficheiro]'}",
+                                size=11,
+                                color=ft.Colors.WHITE,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                                expand=True,
+                            ),
+                        ], spacing=5),
+                        padding=ft.Padding(8, 4, 8, 4),
+                        border_radius=5,
+                        bgcolor=ft.Colors.AMBER_900,
+                        margin=ft.Margin(0, 2, 0, 2),
+                    )
+                )
+        painel_fixadas.visible = len(painel_fixadas_lista.controls) > 0
+        painel_fixadas.update()
+
     # ── Entrar na sala ────────────────────────
 
     def join_chat(e):
@@ -467,6 +583,8 @@ def main(page: ft.Page):
     # ── Enviar mensagem de texto ──────────────
 
     async def send_message(e):
+        nonlocal mensagem_a_responder
+
         if not message_field.value or not current_room or not current_user:
             return
 
@@ -476,6 +594,11 @@ def main(page: ft.Page):
             tipo_de_mensagem = "chat_message"
 
         print(f"Enviou: {current_user} enviou mensagem")
+
+        resposta_id    = mensagem_a_responder.id        if mensagem_a_responder else None
+        resposta_autor = mensagem_a_responder.user_name if mensagem_a_responder else None
+        resposta_texto = mensagem_a_responder.text      if mensagem_a_responder else None
+
         page.pubsub.send_all(Message(
             id=str(uuid.uuid4()),
             user_name=current_user,
@@ -483,8 +606,15 @@ def main(page: ft.Page):
             message_type=tipo_de_mensagem,
             room_id=current_room,
             destinatario=private_dest,
+            resposta_a_id=resposta_id,
+            resposta_a_autor=resposta_autor,
+            resposta_a_texto=resposta_texto,
         ))
 
+        # Limpar resposta e campo de texto
+        mensagem_a_responder = None
+        caixa_resposta_ativa.visible = False
+        caixa_resposta_ativa.update()
         message_field.value = ""
         await message_field.focus()
 
@@ -492,18 +622,15 @@ def main(page: ft.Page):
 
     def enviar_ficheiro(e):
         caminho = campo_caminho_ficheiro.value.strip()
-        caminho = caminho.strip('"')          # remove aspas se existirem
-        caminho = caminho.replace("\\", "/")  # normaliza as barras
+        caminho = caminho.strip('"')
+        caminho = caminho.replace("\\", "/")
 
         print(f"A tentar enviar: '{caminho}'")
         if not caminho:
-            print("Caminho vazio")
             return
         if not current_room or not current_user:
-            print("Sem sala ou utilizador")
             return
         if not os.path.exists(caminho):
-            print(f"Ficheiro nao encontrado: '{caminho}'")
             campo_caminho_ficheiro.error_text = "Ficheiro nao encontrado!"
             campo_caminho_ficheiro.update()
             return
@@ -511,7 +638,6 @@ def main(page: ft.Page):
         nome = os.path.basename(caminho)
         print(f"Ficheiro: {current_user} esta a enviar '{nome}'")
 
-        # Ler o ficheiro e converter para base64 para guardar na base de dados
         with open(caminho, "rb") as f:
             dados_bytes = f.read()
         dados_base64 = base64.b64encode(dados_bytes).decode()
@@ -532,17 +658,61 @@ def main(page: ft.Page):
             dados_ficheiro=dados_base64,
         ))
 
-        # Limpar o campo depois de enviar
         campo_caminho_ficheiro.value = ""
         campo_caminho_ficheiro.error_text = None
         campo_caminho_ficheiro.update()
+
+    # ── Cancelar resposta ─────────────────────
+
+    def cancelar_resposta(e):
+        nonlocal mensagem_a_responder
+        mensagem_a_responder = None
+        caixa_resposta_ativa.visible = False
+        caixa_resposta_ativa.update()
+
+    def func_iniciar_resposta(msg):
+        nonlocal mensagem_a_responder
+        mensagem_a_responder = msg
+        caixa_resposta_ativa.content = ft.Row([
+            ft.Column(
+                tight=True,
+                spacing=2,
+                controls=[
+                    ft.Text(f"A responder a {msg.user_name}",
+                            size=11, color=ft.Colors.BLUE_300),
+                    ft.Text(msg.text or "", size=11, color=ft.Colors.GREY_400,
+                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                ],
+                expand=True,
+            ),
+            ft.IconButton(ft.Icons.CLOSE, icon_size=14, on_click=cancelar_resposta),
+        ])
+        caixa_resposta_ativa.visible = True
+        caixa_resposta_ativa.update()
+
+    # Regista a função na sessão para que a classe ChatMessage a possa chamar
+    page.session.store.set("func_iniciar_resposta", func_iniciar_resposta)
 
     # ── Receber mensagens ─────────────────────
 
     def on_message(mensagem: Message):
         nonlocal current_room, current_user, private_dest
 
-        # Filtrar o que este cliente deve ver
+        # ── Pin de mensagem ──
+        if mensagem.message_type == "pin_message":
+            if mensagem.room_id != current_room:
+                return
+            for ctrl in chat_list.controls:
+                if isinstance(ctrl, ChatMessage) and ctrl.message.id == mensagem.id:
+                    ctrl.aplicar_pin(mensagem.fixada)
+                    break
+            # Guardar na base de dados
+            atualizar_fixada_mensagem(mensagem.id, 1 if mensagem.fixada else 0)
+            print(f"Pin: mensagem de {mensagem.user_name} {'fixada' if mensagem.fixada else 'desafixada'}")
+            atualizar_painel_fixadas()
+            return
+
+        # Filtrar visibilidade
         if mensagem.message_type in ("chat_message", "file_message"):
             if mensagem.room_id != current_room:
                 return
@@ -561,7 +731,7 @@ def main(page: ft.Page):
                 if not eu_estou_envolvido:
                     return
 
-        # Nova mensagem de texto ou ficheiro
+        # Nova mensagem
         if mensagem.message_type in ("chat_message", "private_message", "file_message", "file_message_private"):
             mensagem_visual = ChatMessage(mensagem)
 
@@ -574,7 +744,6 @@ def main(page: ft.Page):
             chat_list.controls.append(mensagem_visual)
             page.update()
 
-            # Guardar na base de dados
             guardar_mensagem(
                 mensagem.id,
                 mensagem.user_name,
@@ -584,6 +753,9 @@ def main(page: ft.Page):
                 mensagem.destinatario,
                 nome_ficheiro=mensagem.nome_ficheiro,
                 dados_ficheiro=mensagem.dados_ficheiro,
+                resposta_a_id=mensagem.resposta_a_id,
+                resposta_a_autor=mensagem.resposta_a_autor,
+                resposta_a_texto=mensagem.resposta_a_texto,
             )
 
         # Editar mensagem
@@ -591,8 +763,8 @@ def main(page: ft.Page):
             for mensagem_visual in chat_list.controls:
                 if isinstance(mensagem_visual, ChatMessage) and mensagem_visual.message.id == mensagem.id:
                     mensagem_visual.body_text.value = mensagem.text or ""
-                    mensagem_visual.content_col.controls[1] = mensagem_visual.body_text
-                    mensagem_visual.content_col.controls[2] = mensagem_visual.action_row
+                    mensagem_visual.content_col.controls[2] = mensagem_visual.body_text
+                    mensagem_visual.content_col.controls[3] = mensagem_visual.action_row
                     mensagem_visual.update()
                     break
             atualizar_texto_mensagem(mensagem.id, mensagem.text or "")
@@ -606,6 +778,7 @@ def main(page: ft.Page):
                     page.update()
                     break
             apagar_mensagem_bd(mensagem.id)
+            atualizar_painel_fixadas()
 
         # Reacao
         elif mensagem.message_type == "reaction_message":
@@ -625,16 +798,19 @@ def main(page: ft.Page):
         chat_list.controls.clear()
 
         for linha in ler_mensagens_sala(current_room):
-            # linha = (id, autor, texto, tipo, sala, destinatario, reactions, nome_ficheiro, dados_ficheiro)
-            msg_id         = linha[0]
-            autor          = linha[1]
-            texto          = desencriptar(linha[2])  # desencriptar ao carregar
-            tipo           = linha[3]
-            sala           = linha[4]
-            destinatario   = linha[5]
-            reactions      = json.loads(linha[6]) if linha[6] else {}
-            nome_ficheiro  = linha[7]
-            dados_ficheiro = linha[8]
+            msg_id           = linha[0]
+            autor            = linha[1]
+            texto            = desencriptar(linha[2])
+            tipo             = linha[3]
+            sala             = linha[4]
+            destinatario     = linha[5]
+            reactions        = json.loads(linha[6]) if linha[6] else {}
+            nome_ficheiro    = linha[7]
+            dados_ficheiro   = linha[8]
+            resposta_a_id    = linha[9]
+            resposta_a_autor = linha[10]
+            resposta_a_texto = linha[11]
+            fixada           = bool(linha[12])
 
             msg_obj = Message(
                 id=msg_id,
@@ -645,12 +821,17 @@ def main(page: ft.Page):
                 destinatario=destinatario,
                 nome_ficheiro=nome_ficheiro,
                 dados_ficheiro=dados_ficheiro,
+                resposta_a_id=resposta_a_id,
+                resposta_a_autor=resposta_a_autor,
+                resposta_a_texto=resposta_a_texto,
+                fixada=fixada,
             )
 
             mensagem_visual = ChatMessage(msg_obj, reactions=reactions)
             chat_list.controls.append(mensagem_visual)
 
         page.update()
+        atualizar_painel_fixadas()
 
     # ── Interface ─────────────────────────────
 
@@ -667,6 +848,35 @@ def main(page: ft.Page):
     page.overlay.append(login_dialog)
 
     chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
+
+    # Painel de mensagens fixadas — aparece no topo do chat quando há mensagens fixadas
+    painel_fixadas_lista = ft.Column([], spacing=2)
+    painel_fixadas = ft.Container(
+        content=ft.Column([
+            ft.Row([
+                ft.Icon(ft.Icons.PUSH_PIN, size=14, color=ft.Colors.AMBER_300),
+                ft.Text("Mensagens fixadas", size=12, weight=ft.FontWeight.BOLD,
+                        color=ft.Colors.AMBER_300),
+            ], spacing=5),
+            painel_fixadas_lista,
+        ]),
+        padding=ft.Padding(10, 6, 10, 6),
+        bgcolor=ft.Colors.GREY_900,
+        border_radius=5,
+        border=ft.Border.all(1, ft.Colors.AMBER_700),
+        visible=False,
+        margin=ft.Margin(0, 0, 0, 5),
+    )
+
+    # Caixa de resposta ativa — aparece acima do campo de texto ao responder
+    caixa_resposta_ativa = ft.Container(
+        content=ft.Text(""),
+        padding=ft.Padding(8, 4, 8, 4),
+        border_radius=5,
+        bgcolor=ft.Colors.GREY_800,
+        border=ft.Border(left=ft.BorderSide(3, ft.Colors.BLUE_400)),
+        visible=False,
+    )
 
     message_field = ft.TextField(
         hint_text="Escreve uma mensagem...",
@@ -708,7 +918,6 @@ def main(page: ft.Page):
         visible=False,
     )
 
-    # Campo onde o utilizador escreve o caminho do ficheiro
     campo_caminho_ficheiro = ft.TextField(
         hint_text="Caminho do ficheiro (ex: C:/Users/Ruben/foto.png)",
         expand=True,
@@ -716,6 +925,7 @@ def main(page: ft.Page):
 
     page.add(ft.Column([
         header,
+        painel_fixadas,  # painel de mensagens fixadas
         ft.Row([
             ft.Container(
                 content=chat_list,
@@ -726,6 +936,7 @@ def main(page: ft.Page):
             ),
             sidebar,
         ], expand=True),
+        caixa_resposta_ativa,  # caixa de citação ao responder
         # Linha para enviar ficheiro
         ft.Row([
             campo_caminho_ficheiro,
