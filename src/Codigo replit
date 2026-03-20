@@ -301,7 +301,6 @@ class ChatMessage(ft.Row):
         sou_o_autor = current_user == self.message.user_name
         self.btn_edit.visible = sou_o_autor
         self.btn_del.visible  = sou_o_autor
-        # Atualiza o ícone do pin conforme o estado atual
         self.btn_pin.icon = ft.Icons.PUSH_PIN if not self.message.fixada else ft.Icons.PUSH_PIN_OUTLINED
         self.rebuild_chips()
         self.update()
@@ -314,8 +313,6 @@ class ChatMessage(ft.Row):
     # ── Responder ────────────────────────────
 
     def iniciar_resposta(self, e):
-        # Chama diretamente a função da app sem passar pelo pubsub
-        # (a resposta só deve aparecer para quem clicou, não para todos)
         func = self.page.session.store.get("func_iniciar_resposta")
         if func:
             func(self.message)
@@ -323,7 +320,6 @@ class ChatMessage(ft.Row):
     # ── Pin ───────────────────────────────────
 
     def toggle_pin(self, e):
-        # Alterna entre fixar e desafixar a mensagem
         nova_fixada = not self.message.fixada
         self.page.pubsub.send_all(Message(
             id=self.message.id,
@@ -335,7 +331,6 @@ class ChatMessage(ft.Row):
         ))
 
     def aplicar_pin(self, fixada: bool):
-        # Atualiza o visual da mensagem quando é fixada ou desafixada
         self.message.fixada = fixada
         self.bgcolor = ft.Colors.AMBER_900 if fixada else None
         self.btn_pin.icon = ft.Icons.PUSH_PIN_OUTLINED if fixada else ft.Icons.PUSH_PIN
@@ -467,7 +462,7 @@ def main(page: ft.Page):
     current_room = None
     current_user = None
     private_dest = None
-    mensagem_a_responder = None  # guarda a mensagem à qual estamos a responder
+    mensagem_a_responder = None
 
     # ── Sidebar de utilizadores ───────────────
 
@@ -525,7 +520,6 @@ def main(page: ft.Page):
     # ── Painel de mensagens fixadas ───────────
 
     def atualizar_painel_fixadas():
-        # Reconstrói o painel com todas as mensagens fixadas da sala
         painel_fixadas_lista.controls.clear()
         for ctrl in chat_list.controls:
             if isinstance(ctrl, ChatMessage) and ctrl.message.fixada:
@@ -611,36 +605,34 @@ def main(page: ft.Page):
             resposta_a_texto=resposta_texto,
         ))
 
-        # Limpar resposta e campo de texto
         mensagem_a_responder = None
         caixa_resposta_ativa.visible = False
         caixa_resposta_ativa.update()
         message_field.value = ""
         await message_field.focus()
 
-    # ── Enviar ficheiro ───────────────────────
+    # ── Enviar ficheiro com FilePicker ────────
+    # Usa a nova API do Flet com async/await — muito mais simples
 
-    def enviar_ficheiro(e):
-        caminho = campo_caminho_ficheiro.value.strip()
-        caminho = caminho.strip('"')
-        caminho = caminho.replace("\\", "/")
-
-        print(f"A tentar enviar: '{caminho}'")
-        if not caminho:
-            return
+    async def abrir_seletor_ficheiro(e):
         if not current_room or not current_user:
             return
-        if not os.path.exists(caminho):
-            campo_caminho_ficheiro.error_text = "Ficheiro nao encontrado!"
-            campo_caminho_ficheiro.update()
-            return
 
-        nome = os.path.basename(caminho)
+        # Abre o explorador de ficheiros e espera o utilizador escolher
+        ficheiros = await ft.FilePicker().pick_files(
+            allow_multiple=False,
+            with_data=True,  # lê o conteúdo do ficheiro diretamente
+        )
+
+        if not ficheiros:
+            return  # utilizador cancelou
+
+        ficheiro = ficheiros[0]
+        nome = ficheiro.name
         print(f"Ficheiro: {current_user} esta a enviar '{nome}'")
 
-        with open(caminho, "rb") as f:
-            dados_bytes = f.read()
-        dados_base64 = base64.b64encode(dados_bytes).decode()
+        # Converter os bytes do ficheiro para base64
+        dados_base64 = base64.b64encode(ficheiro.bytes).decode()
 
         if private_dest:
             tipo_de_mensagem = "file_message_private"
@@ -657,10 +649,6 @@ def main(page: ft.Page):
             nome_ficheiro=nome,
             dados_ficheiro=dados_base64,
         ))
-
-        campo_caminho_ficheiro.value = ""
-        campo_caminho_ficheiro.error_text = None
-        campo_caminho_ficheiro.update()
 
     # ── Cancelar resposta ─────────────────────
 
@@ -690,7 +678,6 @@ def main(page: ft.Page):
         caixa_resposta_ativa.visible = True
         caixa_resposta_ativa.update()
 
-    # Regista a função na sessão para que a classe ChatMessage a possa chamar
     page.session.store.set("func_iniciar_resposta", func_iniciar_resposta)
 
     # ── Receber mensagens ─────────────────────
@@ -706,7 +693,6 @@ def main(page: ft.Page):
                 if isinstance(ctrl, ChatMessage) and ctrl.message.id == mensagem.id:
                     ctrl.aplicar_pin(mensagem.fixada)
                     break
-            # Guardar na base de dados
             atualizar_fixada_mensagem(mensagem.id, 1 if mensagem.fixada else 0)
             print(f"Pin: mensagem de {mensagem.user_name} {'fixada' if mensagem.fixada else 'desafixada'}")
             atualizar_painel_fixadas()
@@ -849,7 +835,6 @@ def main(page: ft.Page):
 
     chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
 
-    # Painel de mensagens fixadas — aparece no topo do chat quando há mensagens fixadas
     painel_fixadas_lista = ft.Column([], spacing=2)
     painel_fixadas = ft.Container(
         content=ft.Column([
@@ -868,7 +853,6 @@ def main(page: ft.Page):
         margin=ft.Margin(0, 0, 0, 5),
     )
 
-    # Caixa de resposta ativa — aparece acima do campo de texto ao responder
     caixa_resposta_ativa = ft.Container(
         content=ft.Text(""),
         padding=ft.Padding(8, 4, 8, 4),
@@ -918,14 +902,9 @@ def main(page: ft.Page):
         visible=False,
     )
 
-    campo_caminho_ficheiro = ft.TextField(
-        hint_text="Caminho do ficheiro (ex: C:/Users/Ruben/foto.png)",
-        expand=True,
-    )
-
     page.add(ft.Column([
         header,
-        painel_fixadas,  # painel de mensagens fixadas
+        painel_fixadas,
         ft.Row([
             ft.Container(
                 content=chat_list,
@@ -936,14 +915,10 @@ def main(page: ft.Page):
             ),
             sidebar,
         ], expand=True),
-        caixa_resposta_ativa,  # caixa de citação ao responder
-        # Linha para enviar ficheiro
+        caixa_resposta_ativa,
+        # Linha para escrever e enviar mensagem + botão de ficheiro
         ft.Row([
-            campo_caminho_ficheiro,
-            ft.IconButton(ft.Icons.ATTACH_FILE, tooltip="Enviar ficheiro", on_click=enviar_ficheiro),
-        ]),
-        # Linha para escrever e enviar mensagem
-        ft.Row([
+            ft.IconButton(ft.Icons.ATTACH_FILE, tooltip="Enviar ficheiro", on_click=abrir_seletor_ficheiro),
             message_field,
             ft.IconButton(ft.Icons.SEND_ROUNDED, on_click=send_message),
         ]),
