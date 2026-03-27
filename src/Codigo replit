@@ -141,6 +141,7 @@ def apagar_mensagem_bd(msg_id):
 
 def abrir_ficheiro(nome_ficheiro, dados_ficheiro):
     pasta_downloads = os.path.join(os.path.expanduser("~"), "Downloads")
+    os.makedirs(pasta_downloads, exist_ok=True)
     caminho_ficheiro = os.path.join(pasta_downloads, nome_ficheiro)
 
     dados_bytes = base64.b64decode(dados_ficheiro)
@@ -288,8 +289,15 @@ class ChatMessage(ft.Row):
                 width=300,
             )
         else:
-            def abrir(e):
-                abrir_ficheiro(mensagem.nome_ficheiro, mensagem.dados_ficheiro)
+            async def abrir(e):
+                pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_assets", "downloads")
+                os.makedirs(pasta, exist_ok=True)
+                nome_unico = f"{uuid.uuid4().hex}_{mensagem.nome_ficheiro}"
+                caminho = os.path.join(pasta, nome_unico)
+                dados_bytes = base64.b64decode(mensagem.dados_ficheiro)
+                with open(caminho, "wb") as f:
+                    f.write(dados_bytes)
+                await self.page.launch_url(f"/downloads/{nome_unico}")
 
             return ft.Button(
                 content=ft.Text(f"Abrir: {mensagem.nome_ficheiro}"),
